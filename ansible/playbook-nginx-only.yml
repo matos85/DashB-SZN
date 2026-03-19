@@ -1,0 +1,38 @@
+---
+# Только nginx: развернуть конфиг DashB и перезапустить nginx.
+# Запуск: ansible-playbook -i ansible/inventory.yml ansible/playbook-nginx-only.yml
+- name: Fix nginx config for DashB-SZN
+  hosts: all
+  become: true
+  tasks:
+    - name: Deploy nginx config for DashB
+      ansible.builtin.template:
+        src: nginx-dashb.j2
+        dest: /etc/nginx/sites-available/dashb-szn
+        mode: "0644"
+
+    - name: Enable nginx site
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/dashb-szn
+        dest: /etc/nginx/sites-enabled/dashb-szn
+        state: link
+
+    - name: Test nginx config
+      ansible.builtin.command: nginx -t
+      changed_when: false
+
+    - name: Restart nginx
+      ansible.builtin.service:
+        name: nginx
+        state: restarted
+
+    - name: Check ports 9080 and 9081
+      ansible.builtin.shell: ss -tlnp | grep -E '9080|9081'
+      register: ss_out
+      changed_when: false
+      failed_when: false
+
+    - name: Show listening ports
+      ansible.builtin.debug:
+        var: ss_out.stdout_lines
+      when: ss_out.stdout_lines | length > 0

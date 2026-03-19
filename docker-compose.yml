@@ -1,0 +1,50 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: it-requests-db
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: it_requests
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    # Порт не пробрасываем в базовом файле — в проде задаётся в docker-compose.prod.yml (5433)
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: it-requests-backend
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/it_requests
+      SECRET_KEY: docker-secret-key-change-in-production
+    # Порты задаются в docker-compose.prod.yml (8001) или локально 8000:8000
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        echo "Waiting for PostgreSQL..."
+        sleep 2
+        python -m scripts.init_db || true
+        exec uvicorn app.main:app --host 0.0.0.0 --port 8000
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        NEXT_PUBLIC_API_URL: http://localhost:8000/api
+    container_name: it-requests-frontend
+    # Порты задаются в docker-compose.prod.yml (3001) или локально 3000:3000
+    depends_on:
+      - backend
+
+volumes:
+  postgres_data:

@@ -1,0 +1,18 @@
+# Инвентарь для развёртывания на 192.168.0.97
+# Запуск из WSL: ansible-playbook -i inventory.yml playbook.yml
+all:
+  hosts:
+    dashb:
+      ansible_host: 192.168.0.97
+      ansible_user: ara
+      ansible_password: "1"
+      ansible_become_password: "1"
+      ansible_ssh_common_args: '-o StrictHostKeyChecking=no'
+  vars:
+    deploy_path: /home/ara/projects/dashb-szn
+    public_host: "146.19.211.111"
+    frontend_port: 9080
+    backend_port: 9081
+    docker_frontend_port: 3012
+    docker_backend_port: 8012
+    docker_postgres_port: 5434

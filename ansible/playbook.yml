@@ -1,0 +1,125 @@
+---
+# Развёртывание DashB-SZN на 192.168.0.97 в папку projects.
+# Доступ из интернета: http://146.19.211.111:9080 (фронт), http://146.19.211.111:9081 (API).
+# Запуск из WSL из корня проекта: ansible-playbook -i ansible/inventory.yml ansible/playbook.yml
+- name: Deploy DashB-SZN to production
+  hosts: all
+  become: true
+  vars:
+    app_name: dashb-szn
+    project_src: "{{ playbook_dir }}/.."
+
+  tasks:
+    - name: Check if Docker is available
+      ansible.builtin.command: which docker
+      register: docker_check
+      failed_when: false
+      changed_when: false
+
+    - name: Ensure Docker is installed (only if missing)
+      ansible.builtin.apt:
+        name:
+          - docker.io
+          - docker-compose
+        state: present
+        update_cache: true
+      when: ansible_os_family == "Debian" and docker_check.rc != 0
+
+    - name: Check if nginx is installed
+      ansible.builtin.command: which nginx
+      register: nginx_check
+      failed_when: false
+      changed_when: false
+
+    - name: Ensure nginx is installed (only if missing)
+      ansible.builtin.apt:
+        name: nginx
+        state: present
+        update_cache: true
+      when: ansible_os_family == "Debian" and nginx_check.rc != 0
+
+    - name: Ensure Docker is started
+      ansible.builtin.service:
+        name: docker
+        state: started
+        enabled: true
+
+    - name: Add user to docker group
+      ansible.builtin.user:
+        name: "{{ ansible_user }}"
+        groups: docker
+        append: true
+
+    - name: Create deploy directory
+      ansible.builtin.file:
+        path: "{{ deploy_path }}"
+        state: directory
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0755"
+
+    - name: Copy project files (exclude dev artifacts)
+      ansible.builtin.synchronize:
+        src: "{{ project_src }}/"
+        dest: "{{ deploy_path }}/"
+        delete: false
+        rsync_opts:
+          - "--exclude=.git"
+          - "--exclude=frontend/.next"
+          - "--exclude=frontend/node_modules"
+          - "--exclude=backend/__pycache__"
+          - "--exclude=backend/.env"
+          - "--exclude=.cursor"
+          - "--exclude=*.pyc"
+      delegate_to: localhost
+      become: false
+
+    - name: Copy production env file
+      ansible.builtin.template:
+        src: env.production.j2
+        dest: "{{ deploy_path }}/.env.production"
+        owner: "{{ ansible_user }}"
+        group: "{{ ansible_user }}"
+        mode: "0600"
+
+    - name: Deploy nginx config for DashB
+      ansible.builtin.template:
+        src: nginx-dashb.j2
+        dest: /etc/nginx/sites-available/dashb-szn
+        mode: "0644"
+      notify: Reload nginx
+
+    - name: Enable nginx site
+      ansible.builtin.file:
+        src: /etc/nginx/sites-available/dashb-szn
+        dest: /etc/nginx/sites-enabled/dashb-szn
+        state: link
+      notify: Reload nginx
+
+    - name: Build and run containers (production)
+      ansible.builtin.shell: |
+        set -e
+        cd {{ deploy_path }}
+        set -a
+        [ -f .env.production ] && . ./.env.production
+        set +a
+        docker compose -f docker-compose.yml -f docker-compose.prod.yml down 2>/dev/null || true
+        docker compose -f docker-compose.yml -f docker-compose.prod.yml build --no-cache
+        docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d
+      args:
+        executable: /bin/bash
+      environment:
+        DOCKER_BUILDKIT: "1"
+      register: compose_out
+      changed_when: true
+
+    - name: Show compose output
+      ansible.builtin.debug:
+        var: compose_out.stdout_lines
+      when: compose_out.stdout_lines | length > 0
+
+  handlers:
+    - name: Reload nginx
+      ansible.builtin.service:
+        name: nginx
+        state: reloaded

@@ -1,0 +1,39 @@
+---
+- name: Check API and backend on server
+  hosts: all
+  become: true
+  tasks:
+    - name: Docker containers status
+      ansible.builtin.shell: docker ps -a
+      register: docker_ps
+      changed_when: false
+
+    - name: Show containers
+      ansible.builtin.debug:
+        var: docker_ps.stdout_lines
+
+    - name: Curl backend direct (port 8012)
+      ansible.builtin.uri:
+        url: http://127.0.0.1:8012/api/
+        method: GET
+        status_code: [200, 401, 404]
+      register: curl_8012
+      ignore_errors: true
+
+    - name: Curl via nginx (port 9081)
+      ansible.builtin.uri:
+        url: http://127.0.0.1:9081/api/
+        method: GET
+        status_code: [200, 401, 404]
+      register: curl_9081
+      ignore_errors: true
+
+    - name: Result 8012
+      ansible.builtin.debug:
+        msg: "8012 status={{ curl_8012.status | default('failed') }}"
+      when: curl_8012 is defined
+
+    - name: Result 9081
+      ansible.builtin.debug:
+        msg: "9081 status={{ curl_9081.status | default('failed') }}"
+      when: curl_9081 is defined

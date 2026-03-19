@@ -1,0 +1,19 @@
+# Продакшен: свободные порты 3001, 8001, 5433 (чтобы не конфликтовать с другими проектами)
+# API URL и CORS задаются через env (см. .env.production).
+services:
+  postgres:
+    ports:
+      - "127.0.0.1:5434:5432"
+  backend:
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/it_requests
+      SECRET_KEY: ${SECRET_KEY:-change-in-production}
+      CORS_ORIGINS: ${CORS_ORIGINS}
+    ports:
+      - "127.0.0.1:8012:8000"
+  frontend:
+    build:
+      args:
+        NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+    ports:
+      - "127.0.0.1:3012:3000"
